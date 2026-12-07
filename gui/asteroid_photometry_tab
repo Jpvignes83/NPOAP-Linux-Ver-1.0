@@ -3922,19 +3922,30 @@ class AsteroidPhotometryTab:
         return rapports_dir
     
     def _open_rapports_folder(self):
-        """Ouvre le dossier rapports dans l'explorateur."""
+        """Ouvre le dossier rapports dans l'explorateur (cross-platform)."""
+        import subprocess
         rapports_dir = self._get_rapports_dir()
         if not rapports_dir:
             messagebox.showerror("Erreur", "Aucun dossier d'images actif.")
             return
-        try:
-            os.startfile(str(rapports_dir))
-        except Exception:
+        
+        opener = "xdg-open"
+        import platform
+        if platform.system() == "Windows":
+            import os
             try:
-                webbrowser.open(rapports_dir.as_uri())
-            except Exception as e:
-                logger.error(f"Impossible d'ouvrir le dossier rapports: {e}")
-                messagebox.showerror("Erreur", f"Impossible d'ouvrir le dossier rapports:\n{e}")
+                os.startfile(str(rapports_dir))
+                return
+            except Exception:
+                pass
+        elif platform.system() == "Darwin":  # macOS
+            opener = "open"
+        
+        try:
+            subprocess.Popen([opener, str(rapports_dir)])
+        except Exception as e:
+            logger.error(f"Impossible d'ouvrir le dossier rapports: {e}")
+            messagebox.showerror("Erreur", f"Impossible d'ouvrir le dossier rapports:\n{e}")
     
     def _export_zero_aperture_full_table(self):
         """Exporte le tableau complet ZA (toutes ouvertures, selected inclus) dans rapports."""
