@@ -1,11 +1,12 @@
+# gui/main_window.py
+
 import importlib.util
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
-import tkinter.font as tkfont
 
-# Cache : évite de relire le fichier pour chaque onglet
-# None = pas encore chargé ; dict vide = fichier présent mais sans clés utiles
+# Cache : evite de relire le fichier pour chaque onglet
+# None = pas encore charge ; dict vide = fichier present mais sans clefs utiles
 _ENABLED_TABS_CACHE: dict | None = None
 _ENABLED_TABS_FROM_FILE: bool = False
 
@@ -14,11 +15,11 @@ def _load_enabled_tabs() -> dict:
     """Charge les onglets actifs depuis la racine du projet.
 
     Ordre :
-      1. ``tabs_enabled.json`` (écrit par le build autonome — prioritaire)
+      1. ``tabs_enabled.json`` (ecrit par le build autonome — prioritaire)
       2. ``config/tabs_config.py`` lu par chemin fichier
 
     Important : ne pas faire ``from config.tabs_config import ...`` car la racine
-    expose déjà ``config.py`` (module) qui masque le dossier ``config/``.
+    expose deja ``config.py`` (module) qui masque le dossier ``config/``.
     """
     global _ENABLED_TABS_CACHE, _ENABLED_TABS_FROM_FILE
     if _ENABLED_TABS_CACHE is not None:
@@ -31,6 +32,7 @@ def _load_enabled_tabs() -> dict:
     if json_path.is_file():
         try:
             import json
+
             data = json.loads(json_path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 enabled = {str(k): bool(v) for k, v in data.items()}
@@ -61,42 +63,28 @@ def _tab_enabled(key: str, default: bool = True) -> bool:
     try:
         tabs = _load_enabled_tabs()
         if _ENABLED_TABS_FROM_FILE:
-            # Fichier de profil présent : clé absente = désactivée
+            # Fichier de profil present : cle absente = desactive (pas True par defaut)
             return bool(tabs.get(key, False))
         return bool(tabs.get(key, default))
     except Exception:
         return default
 
 
-def _get_safe_font(family: str = "Helvetica", size: int = 9, bold: bool = False) -> tkfont.Font:
-    """Retourne une police Tkinter cross-platform (fallback Linux/macOS/Windows)."""
-    try:
-        return tkfont.Font(family=family, size=size, weight="bold" if bold else "normal")
-    except tk.TclError:
-        # Fallback Tkinter standard
-        return tkfont.Font(family=ttk.Style().lookup("TLabel", "font"), size=size, weight="bold" if bold else "normal")
-
-
 class MainWindow:
     def __init__(self, root):
         self.root = root
         self.root.title("NPOAP")
-        
-        # DPI/Linux scaling : activation du mode haute résolution
-        try:
-            self.root.call("tk", "scaling", 1.0)
-        except tk.TclError:
-            pass
-
         screen_w = self.root.winfo_screenwidth()
         screen_h = self.root.winfo_screenheight()
         self._configure_window_for_screen(screen_w, screen_h)
-        self._configure_notebook_style(screen_w, screen_h)
+
+        self._configure_notebook_style_for_screen(screen_w, screen_h)
 
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill=tk.BOTH, expand=True)
 
         from gui.home_tab import HomeTab
+
         self.home_tab = HomeTab(self.notebook)
         self.notebook.add(self.home_tab, text="🏠 Accueil")
 
@@ -104,6 +92,7 @@ class MainWindow:
         if _tab_enabled("ephemerides"):
             try:
                 from gui.night_observation_tab import NightObservationTab
+
                 self.night_observation_tab = NightObservationTab(self.notebook)
                 self.notebook.add(self.night_observation_tab, text="🌙 Observation de la Nuit")
             except ImportError as e:
@@ -113,7 +102,8 @@ class MainWindow:
         if _tab_enabled("nina_control") and self.night_observation_tab is not None:
             try:
                 from gui.nina_control_tab import NinaControlTab
-                self.nina_control_tab = NinaControlTab(self.night_observation_tab)
+
+                self.nina_control_tab = NinaControlTab(self.notebook, self.night_observation_tab)
                 self.notebook.add(self.nina_control_tab, text="🔭 Contrôle NINA")
             except ImportError as e:
                 print(f"Warning: NinaControlTab non disponible: {e}")
@@ -121,6 +111,7 @@ class MainWindow:
         self.data_reduction_tab = None
         if _tab_enabled("data_reduction"):
             from gui.data_reduction_tab import CCDProcGUI
+
             self.data_reduction_tab = CCDProcGUI(self.notebook)
             self.notebook.add(self.data_reduction_tab.frame, text="🛠️ Réduction de Données")
 
@@ -128,29 +119,41 @@ class MainWindow:
         self.data_analysis_tab = None
         if _tab_enabled("photometry_exoplanets") or _tab_enabled("data_analysis"):
             from gui.photometry_exoplanets_tab import PhotometryExoplanetsTab
+
             self.photometry_exoplanets_tab = PhotometryExoplanetsTab(self.notebook, base_dir=None)
-            self.data_analysis_tab = getattr(self.photometry_exoplanets_tab, "data_analysis_tab", None)
+            self.data_analysis_tab = getattr(
+                self.photometry_exoplanets_tab, "data_analysis_tab", None
+            )
             self.notebook.add(self.photometry_exoplanets_tab, text="🔭 Photométrie Exoplanètes")
 
         self.asteroid_photometry_tab = None
         if _tab_enabled("asteroid_photometry"):
             from gui.asteroid_photometry_tab import AsteroidPhotometryTab
+
             self.asteroid_photometry_tab = AsteroidPhotometryTab(self.notebook)
             self.notebook.add(self.asteroid_photometry_tab.frame, text="🛰️ Photométrie Astéroïdes")
 
         self.occultations_tab = None
         if _tab_enabled("occultations"):
             from gui.occultations_tab import OccultationsTab
-            self.occultations_tab = OccultationsTab(self.notebook, night_observation_tab=self.night_observation_tab)
+
+            self.occultations_tab = OccultationsTab(
+                self.notebook,
+                night_observation_tab=self.night_observation_tab,
+            )
             self.notebook.add(self.occultations_tab, text="🌑 Occultation")
 
         self.transient_photometry_tab = None
         if _tab_enabled("transient_photometry"):
             from gui.transient_photometry_tab import TransientPhotometryTab
+
             self.transient_photometry_tab = TransientPhotometryTab(self.notebook)
             self.notebook.add(self.transient_photometry_tab, text="💥 Photométrie Transitoires")
 
-        stars_any = any(_tab_enabled(k) for k in ("binary_stars", "easy_lucky_imaging", "variable_stars"))
+        stars_any = any(
+            _tab_enabled(k)
+            for k in ("binary_stars", "easy_lucky_imaging", "variable_stars")
+        )
         self.stars_container = None
         self.stars_notebook = None
         self.binary_stars_tab = None
@@ -163,12 +166,14 @@ class MainWindow:
 
             if _tab_enabled("binary_stars"):
                 from gui.binary_stars_tab import BinaryStarsTab
+
                 self.binary_stars_tab = BinaryStarsTab(self.stars_notebook)
                 self.stars_notebook.add(self.binary_stars_tab, text="⭐ Étoiles Binaires")
 
             if _tab_enabled("easy_lucky_imaging"):
                 try:
                     from gui.easy_lucky_imaging_tab import EasyLuckyImagingTab
+
                     self.easy_lucky_imaging_tab = EasyLuckyImagingTab(self.stars_notebook)
                     self.stars_notebook.add(self.easy_lucky_imaging_tab, text="✨ Easy Lucky Imaging")
                 except ImportError as e:
@@ -177,6 +182,7 @@ class MainWindow:
             if _tab_enabled("variable_stars"):
                 try:
                     from gui.variable_stars_tab import VariableStarsTab
+
                     self.variable_stars_tab = VariableStarsTab(self.stars_notebook)
                     self.stars_notebook.add(self.variable_stars_tab, text="🌟 Étoiles Variables")
                 except ImportError as e:
@@ -188,12 +194,14 @@ class MainWindow:
         self.cluster_analysis_tab = None
         if _tab_enabled("cluster_analysis"):
             from gui.cluster_analysis_tab import ClusterAnalysisTab
+
             self.cluster_analysis_tab = ClusterAnalysisTab(self.notebook)
             self.notebook.add(self.cluster_analysis_tab, text="📊 Analyse d'amas")
 
         self.spectroscopy_tab = None
         if _tab_enabled("spectroscopy"):
             from gui.spectroscopy_tab import SpectroscopyTab
+
             self.spectroscopy_tab = SpectroscopyTab(self.notebook)
             self.notebook.add(self.spectroscopy_tab, text="🔬 Spectroscopie")
 
@@ -201,6 +209,7 @@ class MainWindow:
         if _tab_enabled("catalogues"):
             try:
                 from gui.catalogues_tab import CataloguesTab
+
                 self.catalogues_tab = CataloguesTab(self.notebook)
                 self.notebook.add(self.catalogues_tab, text="📚 Catalogues")
             except ImportError as e:
@@ -222,21 +231,23 @@ class MainWindow:
             pos_y = max(0, (screen_h - target_h) // 2)
             self.root.geometry(f"{target_w}x{target_h}+{pos_x}+{pos_y}")
 
-        min_w = min(1280, max(960, int(screen_w * 0.70))
-        min_h = min(900, max(640, int(screen_h * 0.70))
+        min_w = min(1280, max(960, int(screen_w * 0.70)))
+        min_h = min(900, max(640, int(screen_h * 0.70)))
         self.root.minsize(min_w, min_h)
 
-    def _configure_notebook_style(self, screen_w: int, screen_h: int) -> None:
+    def _configure_notebook_style_for_screen(self, screen_w: int, screen_h: int) -> None:
         if screen_w <= 1366 or screen_h <= 768:
-            size, pad = 7, (6, 8)
+            tab_font = ("Arial", 7, "bold")
+            tab_padding = (6, 8)
         elif screen_w <= 1600 or screen_h <= 900:
-            size, pad = 8, (8, 10)
+            tab_font = ("Arial", 8, "bold")
+            tab_padding = (8, 10)
         else:
-            size, pad = 9, (10, 12)
+            tab_font = ("Arial", 9, "bold")
+            tab_padding = (10, 12)
 
-        font_obj = _get_safe_font("Helvetica", size=size, bold=True)
         style = ttk.Style()
-        style.configure("TNotebook.Tab", font=font_obj, padding=pad)
+        style.configure("TNotebook.Tab", font=tab_font, padding=tab_padding)
 
     def on_quit(self):
         self.root.destroy()
